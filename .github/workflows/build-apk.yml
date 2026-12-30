@@ -1,0 +1,91 @@
+name: Build Evo Open APK
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build-android-apk:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repositori
+        uses: actions/checkout@v4
+
+      - name: Ekstrak evo-open-android-rust.zip otomatis
+        run: |
+          unzip -o evo-open-android-rust.zip -d extracted
+          if [ -d extracted/evo-open-android-rust ]; then
+            cp -r extracted/evo-open-android-rust/rust-core .
+            cp -r extracted/evo-open-android-rust/android .
+          else
+            cp -r extracted/rust-core .
+            cp -r extracted/android .
+          fi
+          mkdir -p android/app
+          if [ ! -f android/app/proguard-rules.pro ]; then
+            printf '%s\n' '-keep class id.evoopen.RustBridge { *; }' > android/app/proguard-rules.pro
+          fi
+          if [ ! -f android/gradle.properties ]; then
+            printf '%s\n' 'org.gradle.jvmargs=-Xmx2048m' 'android.useAndroidX=false' > android/gradle.properties
+          fi
+
+      - name: Pasang JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Pasang Rust & target Android
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi
+
+      - name: Pasang cargo-ndk
+        uses: taiki-e/install-action@cargo-ndk
+
+      - name: Kompilasi inti Rust
+        run: |
+          NDK_DIR="${ANDROID_NDK_HOME:-$(ls -d "$ANDROID_HOME"/ndk/* | sort -V | tail -n 1)}"
+          export ANDROID_NDK_HOME="$NDK_DIR"
+          cd rust-core
+          cargo ndk -t arm64-v8a -t armeabi-v7a -o ../android/app/src/main/jniLibs build --release
+
+      - name: Siapkan Gradle 8.9
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Bangun APK rilis Android
+        working-directory: android
+        run: gradle assembleRelease --no-daemon
+
+      - name: Tanda tangani APK
+        run: |
+          BUILD_TOOLS="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)"
+          keytool -genkeypair -v \
+            -keystore evo-open.jks \
+            -storepass evoopen123 \
+            -keypass evoopen123 \
+            -alias evoopen \
+            -keyalg RSA \
+            -keysize 2048 \
+            -validity 10000 \
+            -dname "CN=Evo Open,O=Evo Open,C=ID"
+          "$BUILD_TOOLS/zipalign" -v -p 4 \
+            android/app/build/outputs/apk/release/app-release-unsigned.apk \
+            Evo-Open-aligned.apk
+          "$BUILD_TOOLS/apksigner" sign \
+            --ks evo-open.jks \
+            --ks-pass pass:evoopen123 \
+            --key-pass pass:evoopen123 \
+            --ks-key-alias evoopen \
+            --out Evo-Open-v1.0.0.apk \
+            Evo-Open-aligned.apk
+
+      - name: Unggah APK siap unduh
+        uses: actions/upload-artifact@v4
+        with:
+          name: Evo-Open-APK
+          path: Evo-Open-v1.0.0.apk
