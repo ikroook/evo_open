@@ -13,9 +13,16 @@ jobs:
       - name: Checkout repositori
         uses: actions/checkout@v4
 
-      - name: Ekstrak evo-open-android-rust.zip otomatis
+      - name: Ekstrak file ZIP otomatis
         run: |
-          unzip -o evo-open-android-rust.zip -d extracted
+          ls -la
+          ZIP_FILE="$(find . -maxdepth 2 -type f -name '*.zip' | head -n 1)"
+          if [ -z "$ZIP_FILE" ]; then
+            echo "ERROR: File .zip belum diunggah ke repositori!"
+            exit 1
+          fi
+          echo "Mengekstrak: $ZIP_FILE"
+          unzip -o "$ZIP_FILE" -d extracted
           if [ -d extracted/evo-open-android-rust ]; then
             cp -r extracted/evo-open-android-rust/rust-core .
             cp -r extracted/evo-open-android-rust/android .
